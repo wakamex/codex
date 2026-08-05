@@ -1216,6 +1216,8 @@ pub struct Config {
 
     /// When to process model output, including text and tool calls.
     pub response_process_mode: ResponseProcessMode,
+    /// Whether tools are included in model requests for this session.
+    pub model_tools_enabled: bool,
 
     /// Configuration for the experimental code-mode tool surface.
     pub code_mode: CodeModeConfig,
@@ -2916,6 +2918,7 @@ pub struct ConfigOverrides {
     pub compact_prompt: Option<String>,
     pub show_raw_agent_reasoning: Option<bool>,
     pub tools_web_search_request: Option<bool>,
+    pub model_tools_enabled: Option<bool>,
     pub ephemeral: Option<bool>,
     pub use_search_mcp: Option<bool>,
     pub bypass_hook_trust: Option<bool>,
@@ -3739,6 +3742,7 @@ impl Config {
             compact_prompt,
             show_raw_agent_reasoning,
             tools_web_search_request: override_tools_web_search_request,
+            model_tools_enabled,
             ephemeral,
             use_search_mcp,
             bypass_hook_trust,
@@ -5093,6 +5097,7 @@ impl Config {
             update_plan_enabled,
             tool_registry,
             response_process_mode,
+            model_tools_enabled: model_tools_enabled.unwrap_or(true),
             code_mode,
             background_terminal_max_timeout,
             thread_unload_delay,

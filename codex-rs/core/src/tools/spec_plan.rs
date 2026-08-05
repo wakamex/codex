@@ -167,6 +167,10 @@ pub(crate) fn build_tool_router(
     tool_suggest_candidates: Option<&crate::tools::router::ToolSuggestCandidates>,
     dynamic_tools: &[DynamicToolSpec],
 ) -> CodexResult<ToolRouter> {
+    if let Some(router) = disabled_model_tools_router(turn_context) {
+        return Ok(router);
+    }
+
     let default_agent_type_description =
         crate::agent::role::spawn_tool_spec::build(&std::collections::BTreeMap::new());
     let wait_for_environment_tool_config = session
@@ -484,6 +488,10 @@ pub(crate) fn finalize_tool_router(
     mut hosted_specs: Vec<ToolSpec>,
     tool_search_handler_cache: &ToolSearchHandlerCache,
 ) -> CodexResult<ToolRouter> {
+    if let Some(router) = disabled_model_tools_router(turn_context) {
+        return Ok(router);
+    }
+
     let model_messages = ResolvedModelMessages::from_model(model_info);
     model_messages
         .validate_description_prefix_budget()
@@ -713,6 +721,20 @@ pub(crate) fn finalize_tool_router(
         }
     }
     Ok(router)
+}
+
+fn disabled_model_tools_router(turn_context: &TurnContext) -> Option<ToolRouter> {
+    (!turn_context.config.model_tools_enabled).then(|| {
+        ToolRouter::from_parts(
+            ToolRegistry::default(),
+            Vec::new(),
+            ToolMode::Direct,
+            BTreeMap::new(),
+            /*exec_definitions*/ None,
+            /*tool_namespaces_info*/ None,
+            &[],
+        )
+    })
 }
 
 fn apply_direct_model_only_namespace_overrides(
