@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::app_server_session::user_message_submission::same_cloud_speed;
+use crate::bottom_pane::StatusLine;
 use crate::bottom_pane::status_line_from_segments;
 use crate::branch_summary;
 use crate::branch_summary::PullRequestLookup;
@@ -15,6 +16,7 @@ use crate::session_state::ConfirmedPermissions;
 use crate::status::format_credit_micros;
 use crate::status::format_estimated_usd_micros;
 use crate::status::format_tokens_compact;
+use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_program_status::ProgramStatus;
 use crate::thread_label::ThreadLabelStyle;
 use codex_config::ConfigLayerSource;
@@ -212,7 +214,8 @@ impl ChatWidget {
         if self.refresh_provider_footer() {
             return;
         }
-        let enabled = !selections.status_line_items.is_empty();
+        let loop_indicator = self.loop_indicator_text();
+        let enabled = !selections.status_line_items.is_empty() || loop_indicator.is_some();
         self.bottom_pane.set_status_line_enabled(enabled);
         if !enabled {
             self.set_status_line(/*status_line*/ None);
@@ -232,7 +235,7 @@ impl ChatWidget {
             self.thread_id,
             self.status_line_pull_request_url(),
         );
-        self.set_status_line(line.map(Into::into));
+        self.set_status_line(with_loop_indicator(line, loop_indicator));
     }
 
     /// Clears the terminal title Codex most recently wrote, if any.
@@ -1384,4 +1387,24 @@ where
         }
     }
     (items, invalid)
+}
+
+const LOOP_INDICATOR_SEPARATOR: &str = " | ";
+
+/// Appends the `/loop` indicator to the native status line, or shows it alone.
+fn with_loop_indicator(
+    line: Option<HyperlinkLine>,
+    loop_indicator: Option<String>,
+) -> Option<StatusLine> {
+    let Some(indicator) = loop_indicator else {
+        return line.map(Into::into);
+    };
+    let Some(mut line) = line else {
+        return Some(Line::from(indicator.dim()).into());
+    };
+    if !line.line.spans.is_empty() {
+        line.line.push_span(LOOP_INDICATOR_SEPARATOR.dim());
+    }
+    line.line.push_span(indicator.dim());
+    Some(line.into())
 }

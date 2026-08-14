@@ -230,7 +230,7 @@ impl ChatWidget {
         }
         if !from_replay {
             // Emit a notification only when the live agent is waiting for the user.
-            if !self.maybe_send_next_queued_input()
+            if !(self.maybe_send_next_queued_input() || self.maybe_submit_continuous_loop())
                 && self.can_notify_turn_complete(self.last_turn_id())
             {
                 self.notify(Notification::AgentTurnComplete {

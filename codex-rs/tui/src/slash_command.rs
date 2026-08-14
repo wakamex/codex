@@ -46,6 +46,7 @@ pub enum SlashCommand {
     Goal,
     Agents,
     Dot,
+    Loop,
     Side,
     Btw,
     Copy,
@@ -147,6 +148,7 @@ impl SlashCommand {
             SlashCommand::Goal => "set or view the goal for a long-running task",
             SlashCommand::Dot => "open your Dot conversation",
             SlashCommand::Agents => "open the agent command center",
+            SlashCommand::Loop => "run a saved prompt on a schedule or every turn",
             SlashCommand::MultiAgents => "switch between this session's subagents",
             SlashCommand::Side | SlashCommand::Btw => "start a side conversation",
             SlashCommand::Permissions => "choose what Codex is allowed to do",
@@ -196,6 +198,7 @@ impl SlashCommand {
                 | SlashCommand::Raw
                 | SlashCommand::Cd
                 | SlashCommand::Pwd
+                | SlashCommand::Loop
                 | SlashCommand::Usage
                 | SlashCommand::Pets
                 | SlashCommand::Side
@@ -225,6 +228,7 @@ impl SlashCommand {
                 | SlashCommand::Usage
                 | SlashCommand::Ide
                 | SlashCommand::Rename
+                | SlashCommand::Loop
         )
     }
 
@@ -315,6 +319,7 @@ impl SlashCommand {
             | SlashCommand::App
             | SlashCommand::Goal
             | SlashCommand::Voice
+            | SlashCommand::Loop
             | SlashCommand::Mcp
             | SlashCommand::Apps
             | SlashCommand::Plugins

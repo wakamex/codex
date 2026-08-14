@@ -361,6 +361,7 @@ mod tests {
                 SlashCommand::Archive,
                 SlashCommand::Agents,
                 SlashCommand::Dot,
+                SlashCommand::Loop,
                 SlashCommand::Copy,
                 SlashCommand::Export,
                 SlashCommand::Raw,
