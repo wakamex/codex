@@ -277,7 +277,7 @@ async fn daemon_disconnect_exit_summary_before_and_after_turn_completion() -> Re
     assert_snapshot!(output, @"
     Disconnected. No turn is running.
     To reconnect, run:
-      codex resume THREAD_ID
+      codex resume THREAD_ID --ask-for-approval never --sandbox read-only --cd /tmp/project
     Token usage: total=8 input=3 (+ 1 cached) output=5
     ");
 
@@ -308,7 +308,7 @@ async fn remote_disconnect_exit_summary_does_not_require_a_local_rollout_or_prin
     app.bind_thread_view(Some(thread_id));
     app.chat_widget.handle_thread_session(test_thread_session(
         thread_id,
-        test_path_buf("/tmp/project"),
+        test_path_buf("/tmp/project's files"),
     ));
     let exit_info = app.exit_info(ExitReason::Fatal("connection lost".to_string()));
     let lines = exit_info.format_exit_messages(/*color_enabled*/ false);
@@ -320,7 +320,59 @@ async fn remote_disconnect_exit_summary_does_not_require_a_local_rollout_or_prin
             auth_token: None,
         }
     );
+    assert_eq!(
+        command,
+        vec![
+            "codex",
+            "--remote",
+            "wss://example.com:443/",
+            "resume",
+            "123e4567-e89b-12d3-a456-426614174000",
+            "--cd",
+            "/tmp/project's files",
+        ]
+    );
     assert_snapshot!("remote_disconnect_exit", lines.join("\n"));
+}
+
+#[tokio::test]
+async fn remote_disconnect_exit_summary_omits_granular_permission_override() {
+    let (mut app, _, _) = make_test_app_with_channels().await;
+    app.app_server_target = AppServerTarget::Remote {
+        endpoint: crate::RemoteAppServerEndpoint::UnixSocket {
+            socket_path: test_path_buf("/run/user/1000/wakterm/codex-tui.sock").abs(),
+        },
+    };
+    app.chat_widget
+        .set_approval_policy(AskForApproval::Granular {
+            sandbox_approval: true,
+            rules: false,
+            skill_approval: true,
+            request_permissions: false,
+            mcp_elicitations: true,
+        });
+    let thread_id = ThreadId::from_string("123e4567-e89b-12d3-a456-426614174000").unwrap();
+    app.chat_widget.handle_thread_session(test_thread_session(
+        thread_id,
+        test_path_buf("/code/llama.cpp"),
+    ));
+
+    let exit_info = app.exit_info(ExitReason::UserRequested);
+    let lines = exit_info.format_exit_messages(/*color_enabled*/ false);
+    let command = shlex::split(&lines[2]).unwrap();
+
+    assert_eq!(
+        command,
+        vec![
+            "codex",
+            "--remote",
+            "unix:///run/user/1000/wakterm/codex-tui.sock",
+            "resume",
+            "123e4567-e89b-12d3-a456-426614174000",
+            "--cd",
+            "/code/llama.cpp",
+        ]
+    );
 }
 
 #[tokio::test]
@@ -626,6 +678,7 @@ async fn exit_interrupts_before_requesting_shutdown() -> Result<()> {
         .exit_info(reason)
         .format_exit_messages(/*color_enabled*/ false)
         .join("\n")
+        .replace(cwd.path().to_string_lossy().as_ref(), "/tmp/project")
         .replace(&thread_id.to_string(), "THREAD_ID");
     assert_snapshot!("interrupted_disconnect_exit", output);
     Ok(())
