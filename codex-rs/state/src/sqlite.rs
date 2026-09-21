@@ -11,6 +11,7 @@
 )]
 
 use crate::DbTelemetry;
+use crate::migrations::repair_legacy_turn_failure_handler_migration_version;
 use crate::migrations::run_migrations;
 use crate::runtime::recovery::RuntimeDbInitError;
 use crate::telemetry;
@@ -431,6 +432,10 @@ impl SqliteConfig {
         // one transaction, retrying from a fresh snapshot after a concurrent migration.
         // A current schema needs only a read lock, including when opened on NFS.
         let migrate_result = retry_on_busy(|| async {
+            if matches!(spec.kind, DbKind::State) {
+                // Move turn failure handler rows recorded under legacy versions first.
+                repair_legacy_turn_failure_handler_migration_version(&pool, migrator).await?;
+            }
             let mut transaction = pool.begin().await?;
             if let Err(error) = run_migrations(&mut transaction, migrator, spec.kind).await {
                 transaction.rollback().await?;

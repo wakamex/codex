@@ -2231,6 +2231,7 @@ dependencies = [
  "codex-state",
  "codex-thread-store",
  "codex-tools",
+ "codex-turn-failure-handler-extension",
  "codex-uds",
  "codex-user-verification",
  "codex-utils-absolute-path",
@@ -3144,6 +3145,7 @@ dependencies = [
  "codex-thread-store",
  "codex-tool-call-id",
  "codex-tools",
+ "codex-turn-failure-handler-extension",
  "codex-turn-milestones",
  "codex-user-input",
  "codex-utils-absolute-path",
@@ -5598,6 +5600,25 @@ dependencies = [
  "wiremock",
  "wl-clipboard-rs",
  "zbus",
+]
+
+[[package]]
+name = "codex-turn-failure-handler-extension"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "codex-attachment-store",
+ "codex-extension-api",
+ "codex-protocol",
+ "codex-state",
+ "codex-tools",
+ "codex-utils-absolute-path",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
