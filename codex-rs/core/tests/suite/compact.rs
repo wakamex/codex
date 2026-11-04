@@ -4190,7 +4190,8 @@ async fn manual_local_compaction_retries_only_when_the_error_allows_it() -> Resu
         .set_body_json(json!({ "error": { "code": "server_is_overloaded" } }));
     for (failure, expected_requests) in [
         (invalid_request_response("invalid compact input"), 1),
-        (overload.clone(), 1),
+        // With no capacity retries, an overload without advice uses the one stream retry.
+        (overload.clone(), 2),
         (overload.insert_header("Retry-After", "0"), 2),
     ] {
         let server = start_mock_server().await;
@@ -4199,7 +4200,10 @@ async fn manual_local_compaction_retries_only_when_the_error_allows_it() -> Resu
         provider.request_max_retries = Some(0);
         provider.stream_max_retries = Some(1);
         let test = test_codex()
-            .with_config(move |config| config.model_provider = provider)
+            .with_config(move |config| {
+                config.model_provider = provider;
+                config.capacity_retries = codex_core::config::CapacityRetries::Limited(0);
+            })
             .build_with_auto_env(&server)
             .await?;
 
@@ -4303,18 +4307,22 @@ async fn post_turn_remote_compaction_keeps_its_shorter_retry_limit() -> Result<(
     Ok(())
 }
 
-/// Manual compaction keeps the configured retry limit even when the server supplies advice.
-#[test_case::test_case(0; "no_retries")]
-#[test_case::test_case(2; "two_retries")]
-#[test_case::test_case(5; "five_retries")]
+/// Manual compaction keeps the configured retry limit with and without server advice.
+#[test_case::test_case(0, false; "no_retries_without_advice")]
+#[test_case::test_case(2, false; "two_retries_without_advice")]
+#[test_case::test_case(0, true; "no_retries_with_advice")]
+#[test_case::test_case(2, true; "two_retries_with_advice")]
+#[test_case::test_case(5, true; "five_retries_with_advice")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn manual_remote_compact_advice_respects_retry_limit(max_retries: u64) {
+async fn manual_remote_compact_advice_respects_retry_limit(max_retries: u64, advice: bool) {
     skip_if_no_network!();
 
     let server = start_mock_server().await;
-    let overload = wiremock::ResponseTemplate::new(/*s*/ 503)
-        .insert_header("Retry-After", "0")
+    let mut overload = wiremock::ResponseTemplate::new(/*s*/ 503)
         .set_body_json(json!({ "error": { "code": "server_is_overloaded" } }));
+    if advice {
+        overload = overload.insert_header("Retry-After", "0");
+    }
     let request_log =
         mount_response_sequence(&server, vec![overload; (max_retries + 1) as usize]).await;
     let mut model_provider = openai_model_provider(&server);
@@ -4325,6 +4333,8 @@ async fn manual_remote_compact_advice_respects_retry_limit(max_retries: u64) {
         .with_model("gpt-5.4")
         .with_config(move |config| {
             config.model_provider = model_provider;
+            // This test measures the ordinary stream retries, not the capacity schedule.
+            config.capacity_retries = codex_core::config::CapacityRetries::Limited(0);
             set_test_compact_prompt(config);
         })
         .build_with_auto_env(&server)

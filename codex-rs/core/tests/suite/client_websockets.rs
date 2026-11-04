@@ -2816,12 +2816,14 @@ async fn responses_websocket_v2_surfaces_terminal_error_without_close_handshake(
     .await
     .expect("timed out waiting for terminal websocket error");
 
+    // Capacity errors retry with local backoff even without server advice.
+    let retries = expected_error == CodexErrorInfo::ServerOverloaded;
     assert_eq!(
         (
             error.to_codex_protocol_error(),
-            error.retry_delay(/*retry_count*/ 1),
+            error.retry_delay(/*retry_count*/ 1).is_some(),
         ),
-        (expected_error, None),
+        (expected_error, retries),
     );
 
     server.shutdown().await;
