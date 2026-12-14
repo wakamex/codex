@@ -1,5 +1,11 @@
 //! Register saved local chats with OSC 7577. Use the native executable captured
 //! at startup so a new shell's PATH cannot select another CLI or interpreter.
+//!
+//! The signed body is `pid=<pid>:time=<unix seconds>:` followed by either
+//! `argv=<base64 args, comma separated>[:cwd=<base64 path>]` for a resumable chat or
+//! `clear=1`, then `:thread=<uuid>` when the displayed thread has activity, even if it
+//! cannot be resumed (an unsaved chat, a side or sub-agent view, a remote workspace).
+//! A blank chat has no `thread` field. The `mac` is SHA-256 of `<body>:<token>`.
 
 use std::io::Write;
 use std::path::Path;
@@ -128,6 +134,8 @@ pub(crate) struct Reporter {
     probe: Option<BoxFuture<'static, bool>>,
     eligible: bool,
     reported: Option<(ThreadId, PathUri)>,
+    /// Displayed thread last reported in the `thread` field, resumable or not.
+    reported_thread: Option<ThreadId>,
     invalidated: bool,
 }
 
@@ -141,6 +149,7 @@ impl Reporter {
             probe: None,
             eligible: false,
             reported: None,
+            reported_thread: None,
             invalidated: false,
         })
     }
@@ -171,13 +180,17 @@ impl Reporter {
             self.grants = grants;
             self.invalidate();
         }
-        self.update(parent, app.chat_widget.has_persistable_activity(), writer);
+        let has_activity = app.chat_widget.has_persistable_activity();
+        // A chat gets a thread before its first turn; report it once it has activity.
+        let displayed = app.chat_widget.thread_id().filter(|_| has_activity);
+        self.update(parent, has_activity, displayed, writer);
     }
 
     fn update(
         &mut self,
         session: Option<&ThreadSessionState>,
         has_activity: bool,
+        displayed: Option<ThreadId>,
         writer: &mut impl Write,
     ) {
         let path = session.and_then(|s| s.rollout_path.as_deref());
@@ -218,7 +231,7 @@ impl Reporter {
         let desired = session
             .filter(|_| self.eligible)
             .map(|s| (s.thread_id, &s.cwd));
-        self.publish(desired, writer);
+        self.publish(desired, displayed, writer);
     }
 
     pub(super) async fn check_save(&mut self) -> Option<()> {
@@ -228,14 +241,26 @@ impl Reporter {
     }
 
     pub(crate) fn clear(&mut self, writer: &mut impl Write) {
-        self.publish(/*target*/ None, writer);
+        self.publish(/*target*/ None, /*displayed*/ None, writer);
     }
 
-    fn publish(&mut self, target: Option<(ThreadId, &PathUri)>, writer: &mut impl Write) {
+    /// `target` is the resumable chat (`argv`, or `clear=1`). `displayed` is the thread
+    /// on screen, reported as `thread=<uuid>` even when it cannot be resumed.
+    fn publish(
+        &mut self,
+        target: Option<(ThreadId, &PathUri)>,
+        displayed: Option<ThreadId>,
+        writer: &mut impl Write,
+    ) {
         let reported = self.reported.as_ref().map(|(target, cwd)| (*target, cwd));
-        if reported == target && (!self.invalidated || target.is_none()) {
+        if reported == target
+            && self.reported_thread == displayed
+            && (!self.invalidated || target.is_none())
+        {
             return;
         }
+        let thread_field = displayed.map(|id| format!(":thread={id}"));
+        let thread_len = thread_field.as_ref().map_or(0, String::len);
         let time = chrono::Utc::now().timestamp();
         if time <= 0 {
             return;
@@ -260,13 +285,18 @@ impl Reporter {
                 && !path.contains(char::is_control)
             {
                 let encoded = STANDARD.encode(path);
-                if FRAMING_BYTES + body.len() + ":cwd=".len() + encoded.len() <= MAX_REPORT_BYTES {
+                if FRAMING_BYTES + body.len() + ":cwd=".len() + encoded.len() + thread_len
+                    <= MAX_REPORT_BYTES
+                {
                     body.push_str(":cwd=");
                     body.push_str(&encoded);
                 }
             }
         } else {
             body.push_str("clear=1");
+        }
+        if let Some(field) = &thread_field {
+            body.push_str(field);
         }
         // Only the SHA-256 digest of "body:token" goes on the terminal with the body.
         let mac = Sha256::new_with_prefix(&body)
@@ -279,6 +309,7 @@ impl Reporter {
             && writer.flush().is_ok()
         {
             self.reported = target.map(|(target, cwd)| (target, cwd.clone()));
+            self.reported_thread = displayed;
             self.invalidated = false;
         }
     }

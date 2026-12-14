@@ -71,32 +71,61 @@ async fn saved_chat_switch_handoff_and_clear() -> std::io::Result<()> {
     let mut reporter = Reporter::new(launch(TOKEN.into(), &exe).unwrap());
     let mut output = Vec::new();
     let take = |buf: &mut Vec<u8>| String::from_utf8(std::mem::take(buf)).unwrap();
-    reporter.update(Some(&chat), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&chat),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     reporter.check_save().await.unwrap();
-    reporter.update(Some(&chat), /*has_activity*/ true, &mut output);
+    reporter.update(
+        Some(&chat),
+        /*has_activity*/ true,
+        /*displayed*/ None,
+        &mut output,
+    );
     assert!(output.is_empty());
     std::fs::write(&path, "saved")?;
     reporter.check_save().await.unwrap();
-    reporter.update(Some(&chat), /*has_activity*/ true, &mut output);
+    reporter.update(
+        Some(&chat),
+        /*has_activity*/ true,
+        /*displayed*/ None,
+        &mut output,
+    );
     let first = take(&mut output);
     let id = chat.thread_id.to_string();
     let argv = [exe.to_str().unwrap(), "resume", &id, "--no-daemon"]
         .map(|arg| STANDARD.encode(arg))
         .join(",");
     assert!(first.contains(&format!(":argv={argv}:cwd=")));
-    reporter.update(Some(&chat), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&chat),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     assert!(output.is_empty());
     let moved = dir.path().join("new project");
     std::fs::create_dir(&moved)?;
     chat.cwd = PathUri::from_host_native_path(&moved)?;
-    reporter.update(Some(&chat), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&chat),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     assert!(take(&mut output).contains(&STANDARD.encode(moved.to_str().unwrap())));
 
     // If the directory cannot be represented, the command still identifies the chat.
     let flag = STANDARD.encode("--no-daemon");
     for name in ["line\nbreak".to_owned(), "x".repeat(MAX_REPORT_BYTES)] {
         chat.cwd = PathUri::from_host_native_path(dir.path().join(name))?;
-        reporter.publish(Some((chat.thread_id, &chat.cwd)), &mut output);
+        reporter.publish(
+            Some((chat.thread_id, &chat.cwd)),
+            /*displayed*/ None,
+            &mut output,
+        );
         assert!(output.len() <= MAX_REPORT_BYTES);
         assert!(take(&mut output).contains(&format!(",{flag}:mac=")));
     }
@@ -105,18 +134,43 @@ async fn saved_chat_switch_handoff_and_clear() -> std::io::Result<()> {
     let mut next = test_thread_session(ThreadId::new(), dir.path().to_owned());
     let path = dir.path().join("second");
     next.rollout_path = Some(path.clone());
-    reporter.update(Some(&next), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&next),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     assert!(take(&mut output).contains(":clear=1:"));
     std::fs::write(path, "saved")?;
     reporter.check_save().await.unwrap();
-    reporter.update(Some(&next), /*has_activity*/ false, &mut &mut [][..]);
-    reporter.update(Some(&next), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&next),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut &mut [][..],
+    );
+    reporter.update(
+        Some(&next),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     let next_id = STANDARD.encode(next.thread_id.to_string());
     assert!(take(&mut output).contains(&next_id));
     reporter.invalidate();
-    reporter.update(Some(&next), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&next),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     reporter.check_save().await.unwrap();
-    reporter.update(Some(&next), /*has_activity*/ false, &mut output);
+    reporter.update(
+        Some(&next),
+        /*has_activity*/ false,
+        /*displayed*/ None,
+        &mut output,
+    );
     assert!(take(&mut output).contains(&next_id));
     reporter.clear(&mut output);
     assert!(take(&mut output).contains(":clear=1:"));
@@ -190,4 +244,57 @@ async fn background_side_grants_withdraw_and_recheck_the_parent_record() -> colo
     assert!(std::str::from_utf8(&output)?.contains(":clear=1:"));
     assert_eq!(reporter.check_save().await, None);
     Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_the_displayed_thread_even_when_it_cannot_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().canonicalize().unwrap().join("codex");
+    let mut reporter = Reporter::new(launch(TOKEN.into(), &exe).unwrap());
+    let mut output = Vec::new();
+    let take = |buf: &mut Vec<u8>| String::from_utf8(std::mem::take(buf)).unwrap();
+    let parts = |report: &str| {
+        let report = report
+            .strip_prefix("\x1b]7577;")
+            .and_then(|report| report.strip_suffix("\x1b\\"))
+            .unwrap()
+            .to_owned();
+        let (body, mac) = report.rsplit_once(":mac=").unwrap();
+        (body.to_owned(), mac.to_owned())
+    };
+
+    // An unsaved or sub-agent thread is identified while resume stays cleared.
+    let unsaved = ThreadId::new();
+    reporter.publish(/*target*/ None, Some(unsaved), &mut output);
+    let (body, mac) = parts(&take(&mut output));
+    assert!(
+        body.ends_with(&format!(":clear=1:thread={unsaved}")),
+        "{body}"
+    );
+    let expected = Sha256::new_with_prefix(&body)
+        .chain_update(b":")
+        .chain_update(TOKEN)
+        .finalize();
+    assert_eq!(mac, format!("{expected:x}"));
+    reporter.publish(/*target*/ None, Some(unsaved), &mut output);
+    assert!(output.is_empty());
+
+    // A side or sub-agent view reports its own thread beside the resumable parent.
+    let parent = test_thread_session(ThreadId::new(), dir.path().to_owned());
+    let child = ThreadId::new();
+    reporter.publish(
+        Some((parent.thread_id, &parent.cwd)),
+        Some(child),
+        &mut output,
+    );
+    let (body, _) = parts(&take(&mut output));
+    let parent_id = STANDARD.encode(parent.thread_id.to_string());
+    assert!(body.contains(&format!(",{parent_id},")), "{body}");
+    assert!(body.ends_with(&format!(":thread={child}")), "{body}");
+
+    // Clearing drops the displayed thread too, leaving a blank-chat report.
+    reporter.clear(&mut output);
+    let (body, _) = parts(&take(&mut output));
+    assert!(body.ends_with(":clear=1"), "{body}");
 }

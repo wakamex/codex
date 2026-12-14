@@ -65,6 +65,10 @@ capacity_retries = 3            # or "unlimited" for unattended runs
 
 When these retries are spent, or when `capacity_retries = 0`, the error falls back to the ordinary stream retries before the turn ends, as without this setting. A disabled model reports the same error, so it fails only after both.
 
+### Displayed Thread in Terminal Resume Reports
+
+When a terminal enables the TUI's signed OSC 7577 resume report by setting `OSC7577_TOKEN`, the report also names the thread on screen as a final `:thread=<uuid>` field, covered by the same MAC. It appears once the displayed thread has activity, including an unsaved new chat, a side or sub-agent view, and a remote workspace's thread, so a terminal can map a TUI process to its thread in app-server daemon mode. A blank chat has no `thread` field, and `argv` and `clear=1` keep their meaning for resume.
+
 ### Reconnect Command Preservation
 
 When disconnecting from a session, the exit summary preserves the session's active CLI flags and remote connection settings in the printed `codex resume` command so reconnecting restores the same configuration.
